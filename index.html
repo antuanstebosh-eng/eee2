@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Фитнес Квест</title>
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <style>
+        body {
+            font-family: sans-serif;
+            background-color: #121212;
+            color: #fff;
+            text-align: center;
+            margin: 0;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        #reader { width: 100%; max-width: 400px; display: none; border: 2px solid lime; margin-bottom: 20px;}
+        .screen { display: none; width: 100%; max-width: 400px; flex-direction: column; align-items: center; }
+        .active { display: flex; }
+        
+        /* Видео контейнер */
+        .video-container {
+            position: relative;
+            width: 100%;
+            padding-bottom: 56.25%; /* 16:9 */
+            height: 0;
+            background: #000;
+            border-radius: 10px;
+            overflow: hidden;
+            margin-bottom: 15px;
+        }
+        .video-container iframe, .video-container video {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        button {
+            background: #4CAF50; color: white; border: none;
+            padding: 15px 30px; font-size: 18px; border-radius: 30px;
+            margin-top: 15px; width: 100%; cursor: pointer;
+        }
+        .timer { font-size: 60px; font-family: monospace; color: yellow; margin: 20px 0; }
+        .stat-box { background: #333; padding: 15px; width: 90%; margin: 5px; border-radius: 8px; }
+    </style>
+</head>
+<body>
+
+    <!-- 1. СКАНЕР -->
+    <div id="reader"></div>
+
+    <!-- 2. СТАРТ -->
+    <div id="start-screen" class="screen active">
+        <h1>🏃‍♂️ Фитнес Забег</h1>
+        <p>Отсканируй первый QR-код с заданием!</p>
+        <button onclick="startScanner('start')">📸 СКАНИРОВАТЬ СТАРТ</button>
+    </div>
+
+    <!-- 3. ПРОСМОТР ЗАДАНИЯ -->
+    <div id="task-screen" class="screen">
+        <h2>Ваше задание:</h2>
+        
+        <!-- Сюда вставится видео -->
+        <div id="video-wrapper" style="width: 100%;"></div>
+
+        <p style="color: #aaa; font-size: 14px;">Если видео без звука, нажмите на него.</p>
+        <button onclick="startRun()">⏱ НАЧАТЬ БЕГ</button>
+    </div>
+
+    <!-- 4. БЕГ -->
+    <div id="run-screen" class="screen">
+        <p>Беги к следующей точке!</p>
+        <div class="timer" id="timer">00:00</div>
+        <button onclick="startScanner('finish')" style="background: #2196F3">🏁 СКАНИРОВАТЬ ФИНИШ</button>
+    </div>
+
+    <!-- 5. РЕЗУЛЬТАТ -->
+    <div id="result-screen" class="screen">
+        <h2>🎉 Финиш!</h2>
+        <div class="stat-box">
+            <div>Время:</div>
+            <div id="final-time" style="font-size: 30px; font-weight: bold;">00:00</div>
+        </div>
+        <div class="stat-box">
+            <div>Сожжено:</div>
+            <div id="final-cal" style="font-size: 30px; font-weight: bold; color: orange;">0 ккал</div>
+        </div>
+        <button onclick="location.reload()">🔄 Заново</button>
+    </div>
+
+    <script>
+        let html5QrCode;
+        let startTime;
+        let timerInt;
+
+        function startScanner(mode) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById('reader').style.display = 'block';
+
+            html5QrCode = new Html5Qrcode("reader");
+            html5QrCode.start({ facingMode: "environment" }, { fps: 10, qrbox: 250 },
+                (decodedText) => {
+                    html5QrCode.stop().then(() => {
+                        document.getElementById('reader').style.display = 'none';
+                        if(mode === 'start') showVideo(decodedText);
+                        else finishRun();
+                    });
+                }
+            ).catch(err => alert("Ошибка камеры. Проверьте HTTPS!"));
+        }
+
+        // --- ГЛАВНОЕ ИСПРАВЛЕНИЕ: Функция показа видео ---
+        function showVideo(url) {
+            const wrapper = document.getElementById('video-wrapper');
+            wrapper.innerHTML = ''; // Очистка
+            let html = '';
+
+            // 1. Проверка на YouTube (поддерживает обычные, shorts, youtu.be)
+            // Регулярное выражение ищет ID видео
+            const ytRegExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
+            const ytMatch = url.match(ytRegExp);
+
+            if (ytMatch && ytMatch[2].length === 11) {
+                const videoId = ytMatch[2];
+                // Вставляем YouTube iframe
+                html = `
+                    <div class="video-container">
+                        <iframe src="https://www.youtube.com/embed/${videoId}?autoplay=1&mute=1" 
+                                frameborder="0" 
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
+                                allowfullscreen>
+                        </iframe>
+                    </div>`;
+            } 
+            // 2. Проверка на прямой файл MP4/WEBM
+            else if (url.match(/\.(mp4|webm|mov)$/i)) {
+                html = `
+                    <div class="video-container">
+                        <video src="${url}" controls autoplay muted playsinline></video>
+                    </div>`;
+            } 
+            // 3. Если это не видео, просто показываем ссылку или текст
+            else {
+                html = `<div class="stat-box">
+                            <h3>Задание (текст):</h3>
+                            <p>${url}</p>
+                            <a href="${url}" target="_blank" style="color: cyan;">Открыть ссылку</a>
+                        </div>`;
+            }
+
+            wrapper.innerHTML = html;
+            document.getElementById('task-screen').classList.add('active');
+        }
+
+        function startRun() {
+            document.getElementById('task-screen').classList.remove('active');
+            document.getElementById('run-screen').classList.add('active');
+            document.getElementById('video-wrapper').innerHTML = ''; // Убираем видео, чтобы звук выключился
+            
+            startTime = Date.now();
+            timerInt = setInterval(() => {
+                let diff = Math.floor((Date.now() - startTime) / 1000);
+                let m = Math.floor(diff / 60).toString().padStart(2,'0');
+                let s = (diff % 60).toString().padStart(2,'0');
+                document.getElementById('timer').innerText = `${m}:${s}`;
+            }, 1000);
+        }
+
+        function finishRun() {
+            clearInterval(timerInt);
+            let diffMin = (Date.now() - startTime) / 60000;
+            let calories = Math.round(diffMin * 11.5);
+            
+            document.getElementById('final-time').innerText = document.getElementById('timer').innerText;
+            document.getElementById('final-cal').innerText = calories + " ккал";
+            
+            document.getElementById('run-screen').classList.remove('active');
+            document.getElementById('result-screen').classList.add('active');
+        }
+    </script>
+</body>
+</html>
